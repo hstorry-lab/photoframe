@@ -474,7 +474,6 @@ video, canvas.live-canvas {
         <div class="option-row" id="colorModeRow">
           <button class="chip-btn active" data-val="color">컬러</button>
           <button class="chip-btn" data-val="bw">흑백</button>
-          <button class="chip-btn" data-val="sepia">세피아</button>
         </div>
       </div>
 
@@ -547,8 +546,7 @@ video, canvas.live-canvas {
       </div>
       <button class="big-btn" id="captureBtn" style="margin-top:10px;">📸 촬영 시작!</button>
       <button class="big-btn cyan" id="switchCamBtn">🔄 카메라 전환</button>
-      <button class="big-btn purple" id="reconnectBtn">🔌 카메라 재연결</button>
-      <div class="hint">3-2-1 카운트다운 후 자동으로 찍혀요. 카메라 연결이 끊기면 재연결 버튼을 눌러줘! ✧٩(ˊωˋ*)و✧</div>
+      <div class="hint">3-2-1 카운트다운 후 자동으로 찍혀요. 예쁜 표정 준비 완료? ✧٩(ˊωˋ*)و✧</div>
     </div>
 
     <!-- ============ 화면 3: 사진 선택 ============ -->
@@ -732,13 +730,6 @@ video, canvas.live-canvas {
       video.srcObject = state.stream;
       video.classList.toggle('mirror', state.facingMode === 'user');
 
-      // 카메라 연결이 예기치 않게 끊기면(케이블 분리, 다른 앱 점유 등) 알려주고 재연결을 유도
-      state.stream.getVideoTracks().forEach(track => {
-        track.addEventListener('ended', () => {
-          setStatus('camera disconnected — 🔌 재연결 버튼을 눌러줘!');
-        });
-      });
-
       showScreen('camera');
       state.shotIndex = 0;
       state.photos = [];
@@ -758,11 +749,6 @@ video, canvas.live-canvas {
     startCamera();
   });
 
-  $('reconnectBtn').addEventListener('click', () => {
-    setStatus('reconnecting...');
-    startCamera();
-  });
-
   // ---------- 필터(컬러모드) 적용 ----------
   function applyFilterToCtx(ctx, w, h){
     if (state.colorMode === 'color') return;
@@ -773,10 +759,6 @@ video, canvas.live-canvas {
       const gray = 0.3*r + 0.59*g + 0.11*b;
       if (state.colorMode === 'bw'){
         d[i]=d[i+1]=d[i+2]=gray;
-      } else if (state.colorMode === 'sepia'){
-        d[i]   = Math.min(255, gray*1.07 + 40);
-        d[i+1] = Math.min(255, gray*0.86 + 20);
-        d[i+2] = Math.min(255, gray*0.62);
       }
     }
     ctx.putImageData(imgData, 0, 0);
@@ -785,20 +767,45 @@ video, canvas.live-canvas {
   // ---------- 촬영 로직 ----------
   let capturing = false;
 
-  // 사진/영상 캡처 공통: mirrorFix 옵션에 따라서만 반전 여부 결정 (미리보기용 CSS 반전과는 별개)
-  function drawFrameToCtx(ctx, w, h){
+  // 미리보기(.camera-wrap)의 CSS aspect-ratio와 동일한 비율. object-fit:cover로 화면에 보이는
+  // 영역만큼만 정확히 잘라서 캡처해야 "화면엔 안 보였는데 사진엔 나오는" 문제가 생기지 않는다.
+  const FRAME_RATIO = 3 / 4; // width / height
+
+  function getCropRect(vw, vh){
+    let sx, sy, sw, sh;
+    if (vw / vh > FRAME_RATIO){
+      // 카메라 원본이 미리보기보다 가로로 넓다 → 좌우를 잘라낸다
+      sh = vh;
+      sw = vh * FRAME_RATIO;
+      sx = (vw - sw) / 2;
+      sy = 0;
+    } else {
+      // 카메라 원본이 미리보기보다 세로로 길다 → 위아래를 잘라낸다
+      sw = vw;
+      sh = vw / FRAME_RATIO;
+      sx = 0;
+      sy = (vh - sh) / 2;
+    }
+    return { sx, sy, sw, sh };
+  }
+
+  // 사진/영상 캡처 공통: 미리보기와 동일한 영역만 크롭해서 그리고,
+  // mirrorFix 옵션에 따라서만 반전 여부를 결정한다 (미리보기용 CSS 반전과는 별개)
+  function drawFrameToCtx(ctx, destW, destH){
+    const rect = getCropRect(video.videoWidth, video.videoHeight);
     ctx.save();
     if (state.facingMode === 'user' && state.mirrorFix){
-      ctx.translate(w, 0);
+      ctx.translate(destW, 0);
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(video, 0, 0, w, h);
+    ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, destW, destH);
     ctx.restore();
   }
 
   function frameCapture(){
     return new Promise(resolve => {
-      const w = video.videoWidth, h = video.videoHeight;
+      const rect = getCropRect(video.videoWidth, video.videoHeight);
+      const w = Math.round(rect.sw), h = Math.round(rect.sh);
       liveCanvas.width = w; liveCanvas.height = h;
       const ctx = liveCanvas.getContext('2d');
       drawFrameToCtx(ctx, w, h);
@@ -833,10 +840,11 @@ video, canvas.live-canvas {
     if (state.videoMode !== 'on') return;
     state.recordedChunks = [];
     try {
-      // 실제 저장되는 사진과 동일하게 좌우반전/컬러필터가 반영되도록
+      // 실제 저장되는 사진과 동일하게 좌우반전/컬러필터/화각(크롭)이 반영되도록
       // 원본 스트림을 그대로 녹화하지 않고, 캔버스에 매 프레임을 그려서 녹화한다.
-      recCanvas.width = video.videoWidth;
-      recCanvas.height = video.videoHeight;
+      const rect = getCropRect(video.videoWidth, video.videoHeight);
+      recCanvas.width = Math.round(rect.sw);
+      recCanvas.height = Math.round(rect.sh);
       const recCtx = recCanvas.getContext('2d');
 
       function recordLoop(){
@@ -909,7 +917,6 @@ video, canvas.live-canvas {
     capturing = false;
     $('captureBtn').disabled = false;
     $('switchCamBtn').disabled = false;
-    $('reconnectBtn').disabled = false;
     setStatus('select your favorites!');
     buildSelectScreen();
     showScreen('select');
@@ -920,7 +927,6 @@ video, canvas.live-canvas {
     capturing = true;
     $('captureBtn').disabled = true;
     $('switchCamBtn').disabled = true;
-    $('reconnectBtn').disabled = true;
     state.photos = [];
     setStatus('shooting...');
 
@@ -942,7 +948,6 @@ video, canvas.live-canvas {
     capturing = true;
     $('captureBtn').disabled = true;
     $('switchCamBtn').disabled = true;
-    $('reconnectBtn').disabled = true;
 
     if (state.shotIndex === 0){
       state.photos = [];
@@ -963,7 +968,6 @@ video, canvas.live-canvas {
       capturing = false;
       $('captureBtn').disabled = false;
       $('switchCamBtn').disabled = false;
-    $('reconnectBtn').disabled = false;
       updateCaptureBtnLabel();
       setStatus(`${state.shotIndex}/${state.shotCount} 완료 — 준비되면 다음 컷!`);
     }
