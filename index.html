@@ -716,6 +716,29 @@ video, canvas.live-canvas {
     click.stop(now + 0.04);
   }
 
+  // 3-2-1 카운트다운 숫자가 바뀔 때마다 나는 "삐" 비프음. 숫자가 줄어들수록 음이 살짝 높아져서
+  // 곧 찍힌다는 긴장감을 준다.
+  function playCountdownBeep(n){
+    if (!state.audioCtx) return;
+    const ctx = state.audioCtx;
+    const now = ctx.currentTime;
+    const freqMap = { 3: 660, 2: 770, 1: 880 };
+    const freq = freqMap[n] || 700;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.35, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
   async function startCamera(){
     clampPickCount();
     initAudio();
@@ -829,8 +852,9 @@ video, canvas.live-canvas {
           return;
         }
         overlay.innerHTML = `<div class="countdown-num">${n}</div>`;
+        playCountdownBeep(n);
         n--;
-        setTimeout(tick, 800);
+        setTimeout(tick, 1150);
       }
       tick();
     });
