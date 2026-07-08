@@ -356,6 +356,10 @@ video, canvas.live-canvas {
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-bottom: 10px;
+  transition: opacity 0.15s ease;
+}
+.thumb-grid.loading {
+  opacity: 0.35;
 }
 .thumb-item {
   position: relative;
@@ -1148,6 +1152,8 @@ video, canvas.live-canvas {
   async function renderStyleThumbs(){
     const myToken = ++styleThumbToken;
     const grid = $('styleThumbGrid');
+    grid.classList.add('loading');
+    setStatus('미리보기 반영 중...');
     const results = await Promise.all(
       state.selected.map(idx => processStillImage(state.photos[idx], state.postColorMode, state.postSkinSmooth))
     );
@@ -1159,6 +1165,8 @@ video, canvas.live-canvas {
       div.innerHTML = `<img src="${src}">`;
       grid.appendChild(div);
     });
+    grid.classList.remove('loading');
+    setStatus('미리보기 반영 완료 ✧');
   }
 
   $('backToSelectBtn').addEventListener('click', () => {
