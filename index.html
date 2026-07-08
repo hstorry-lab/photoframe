@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>♥ y2k PHOTO BOOTH 2000 ♥</title>
+<title>♥ MAKESTAR PHOTO BOOTH ♥</title>
 <style>
 @font-face {
   font-family: 'PixelDot';
@@ -444,7 +444,7 @@ video, canvas.live-canvas {
   </div>
 
   <div class="window-body">
-    <div class="marquee-title">✧ <span id="marqueeText">PHOTO BOOTH 2000</span> ✧</div>
+    <div class="marquee-title">✧ <span id="marqueeText">MAKESTAR PHOTO BOOTH</span> ✧</div>
     <div class="subtitle">— insert cutest face here —</div>
 
     <!-- ============ 화면 1: 옵션 설정 ============ -->
@@ -501,7 +501,7 @@ video, canvas.live-canvas {
 
       <div class="inset-box">
         <div class="section-label">💌 프레임 문구</div>
-        <input type="text" id="captionInput" maxlength="24" value="PHOTO BOOTH 2000" placeholder="문구를 입력해줘 (예: OUR CUTE DAY)">
+        <input type="text" id="captionInput" maxlength="24" value="MAKESTAR" placeholder="문구를 입력해줘 (예: OUR CUTE DAY)">
       </div>
 
       <div class="inset-box">
@@ -557,6 +557,35 @@ video, canvas.live-canvas {
       <button class="big-btn purple" id="retakeBtn">↺ 다시 찍기</button>
     </div>
 
+    <!-- ============ 화면 3.5: 인화 스타일(색감/피부보정) 선택 ============ -->
+    <div class="screen" id="screenStyle">
+      <div class="section-label">💅 인화 스타일을 골라줘!</div>
+      <div class="thumb-grid" id="styleThumbGrid"></div>
+
+      <div class="inset-box">
+        <div class="section-label">🎨 색감 필터</div>
+        <div class="option-row" id="postColorModeRow">
+          <button class="chip-btn active" data-val="color">기본</button>
+          <button class="chip-btn" data-val="warm">🌇 필름</button>
+          <button class="chip-btn" data-val="cool">🧊 청량</button>
+          <button class="chip-btn" data-val="pastel">🍬 파스텔</button>
+          <button class="chip-btn" data-val="bw">⚫ 흑백</button>
+        </div>
+      </div>
+
+      <div class="inset-box">
+        <div class="section-label">✨ 피부 보정</div>
+        <div class="option-row" id="postSkinSmoothRow">
+          <button class="chip-btn active" data-val="off">보정 안함</button>
+          <button class="chip-btn" data-val="soft">약하게</button>
+          <button class="chip-btn" data-val="strong">강하게</button>
+        </div>
+      </div>
+
+      <button class="big-btn" id="confirmStyleBtn">✔ 이 스타일로 완성하기</button>
+      <button class="big-btn purple" id="backToSelectBtn">↺ 사진 다시 고르기</button>
+    </div>
+
     <!-- ============ 화면 4: 결과물 ============ -->
     <div class="screen" id="screenResult">
       <div class="filmstrip-wrap">
@@ -582,10 +611,13 @@ video, canvas.live-canvas {
   const state = {
     shotCount: 4,
     pickCount: 3,
-    colorMode: 'color',
+    colorMode: 'color',       // 촬영 단계: 컬러/흑백만 사용
+    postColorMode: 'color',   // 인화 스타일 단계: 기본/필름/청량/파스텔/흑백
+    postSkinSmooth: 'off',    // 인화 스타일 단계: 안함/약하게/강하게
+    processedPhotos: [],      // 스타일 적용 후 최종 이미지들
     frameColor: '#ffffff',
     frameShape: 'vertical',
-    captionText: 'PHOTO BOOTH 2000',
+    captionText: 'MAKESTAR',
     videoMode: 'on',
     captureMode: 'auto',
     mirrorFix: true,
@@ -608,6 +640,7 @@ video, canvas.live-canvas {
     setup: $('screenSetup'),
     camera: $('screenCamera'),
     select: $('screenSelect'),
+    style: $('screenStyle'),
     result: $('screenResult'),
   };
   function showScreen(name){
@@ -630,15 +663,25 @@ video, canvas.live-canvas {
   bindChipRow('shotCountRow', 'shotCount', v => parseInt(v,10));
   bindChipRow('pickCountRow', 'pickCount', v => parseInt(v,10));
   bindChipRow('colorModeRow', 'colorMode');
+
+  // 촬영 단계에서는 컬러/흑백만 미리보기에 반영 (필름/청량/파스텔/피부보정은 사진 선택 후 단계에서 적용)
+  function updateLivePreviewFilter(){
+    video.style.filter = getColorFilterString(state.colorMode);
+  }
+  $('colorModeRow').addEventListener('click', updateLivePreviewFilter);
   bindChipRow('videoModeRow', 'videoMode');
   bindChipRow('captureModeRow', 'captureMode');
   bindChipRow('frameShapeRow', 'frameShape');
   bindChipRow('mirrorFixRow', 'mirrorFix', v => v === 'on');
+  bindChipRow('postColorModeRow', 'postColorMode');
+  bindChipRow('postSkinSmoothRow', 'postSkinSmooth');
+  $('postColorModeRow').addEventListener('click', renderStyleThumbs);
+  $('postSkinSmoothRow').addEventListener('click', renderStyleThumbs);
 
   $('captionInput').addEventListener('input', (e) => {
     const val = e.target.value.trim();
-    state.captionText = val || 'PHOTO BOOTH 2000';
-    $('marqueeText').textContent = val || 'PHOTO BOOTH 2000';
+    state.captionText = val || 'MAKESTAR';
+    $('marqueeText').textContent = val || 'MAKESTAR';
   });
 
   $('frameColorRow').querySelectorAll('.frame-swatch').forEach(sw => {
@@ -772,19 +815,45 @@ video, canvas.live-canvas {
     startCamera();
   });
 
-  // ---------- 필터(컬러모드) 적용 ----------
-  function applyFilterToCtx(ctx, w, h){
-    if (state.colorMode === 'color') return;
-    const imgData = ctx.getImageData(0,0,w,h);
-    const d = imgData.data;
-    for (let i=0; i<d.length; i+=4){
-      const r=d[i], g=d[i+1], b=d[i+2];
-      const gray = 0.3*r + 0.59*g + 0.11*b;
-      if (state.colorMode === 'bw'){
-        d[i]=d[i+1]=d[i+2]=gray;
-      }
+  // ---------- 색감 필터 ----------
+  // ctx.filter(네이티브 GPU 가속)를 사용해서 프리셋별 색감을 만든다.
+  function getColorFilterString(mode){
+    switch (mode){
+      case 'bw':     return 'grayscale(1) contrast(1.08)';
+      case 'warm':   return 'saturate(1.25) sepia(0.18) hue-rotate(-6deg) brightness(1.03) contrast(1.02)';
+      case 'cool':   return 'saturate(1.1) hue-rotate(12deg) brightness(1.02) contrast(1.04)';
+      case 'pastel': return 'saturate(0.75) brightness(1.14) contrast(0.88)';
+      default:       return 'none';
     }
-    ctx.putImageData(imgData, 0, 0);
+  }
+
+  // 색감 필터 + (선택 시)피부 보정을 소스 이미지/비디오에 그려주는 공용 함수.
+  // 촬영 단계(video, 컬러/흑백만)와 인화 스타일 단계(정지 이미지, 필름/청량/파스텔/피부보정)에서 함께 쓴다.
+  function applyStyleToCtx(ctx, src, sx, sy, sw, sh, destW, destH, colorFilterStr, skinSmooth, mirror){
+    ctx.save();
+    if (mirror){
+      ctx.translate(destW, 0);
+      ctx.scale(-1, 1);
+    }
+
+    // 1) 선명한 원본 + 색감 필터
+    ctx.filter = colorFilterStr;
+    ctx.globalAlpha = 1;
+    ctx.drawImage(src, sx, sy, sw, sh, 0, 0, destW, destH);
+
+    // 2) 피부 보정: 블러 레이어를 얕게 겹쳐서 소프트포커스 효과 (얼굴 인식 없이 화면 전체에 은은하게)
+    if (skinSmooth && skinSmooth !== 'off'){
+      const isStrong = skinSmooth === 'strong';
+      const blurPx = isStrong ? 9 : 5;
+      const alpha = isStrong ? 0.5 : 0.3;
+      ctx.filter = `blur(${blurPx}px) ${colorFilterStr}`;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, destW, destH);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.filter = 'none';
+    ctx.restore();
   }
 
   // ---------- 촬영 로직 ----------
@@ -812,17 +881,13 @@ video, canvas.live-canvas {
     return { sx, sy, sw, sh };
   }
 
-  // 사진/영상 캡처 공통: 미리보기와 동일한 영역만 크롭해서 그리고,
-  // mirrorFix 옵션에 따라서만 반전 여부를 결정한다 (미리보기용 CSS 반전과는 별개)
+  // 사진/영상 캡처 공통: 미리보기와 동일한 영역만 크롭해서 그리고, mirrorFix 옵션에 따라 반전,
+  // colorMode(컬러/흑백)에 따라 색감을 반영한다. (필름/청량/파스텔/피부보정은 촬영 이후 스타일 선택 단계에서 적용)
   function drawFrameToCtx(ctx, destW, destH){
     const rect = getCropRect(video.videoWidth, video.videoHeight);
-    ctx.save();
-    if (state.facingMode === 'user' && state.mirrorFix){
-      ctx.translate(destW, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(video, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, destW, destH);
-    ctx.restore();
+    const mirror = state.facingMode === 'user' && state.mirrorFix;
+    applyStyleToCtx(ctx, video, rect.sx, rect.sy, rect.sw, rect.sh, destW, destH,
+      getColorFilterString(state.colorMode), null, mirror);
   }
 
   function frameCapture(){
@@ -832,7 +897,6 @@ video, canvas.live-canvas {
       liveCanvas.width = w; liveCanvas.height = h;
       const ctx = liveCanvas.getContext('2d');
       drawFrameToCtx(ctx, w, h);
-      applyFilterToCtx(ctx, w, h);
       resolve(liveCanvas.toDataURL('image/jpeg', 0.92));
     });
   }
@@ -873,7 +937,6 @@ video, canvas.live-canvas {
 
       function recordLoop(){
         drawFrameToCtx(recCtx, recCanvas.width, recCanvas.height);
-        applyFilterToCtx(recCtx, recCanvas.width, recCanvas.height);
         state.recRafId = requestAnimationFrame(recordLoop);
       }
       recordLoop();
@@ -1060,13 +1123,62 @@ video, canvas.live-canvas {
   });
 
   $('confirmSelectBtn').addEventListener('click', () => {
+    showScreen('style');
+    renderStyleThumbs();
+  });
+
+  // 정지 이미지(선택된 사진)에 색감 필터 + 피부 보정을 적용해서 새 dataURL을 만든다.
+  function processStillImage(srcDataURL, colorMode, skinSmooth){
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        applyStyleToCtx(ctx, img, 0, 0, w, h, w, h, getColorFilterString(colorMode), skinSmooth, false);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      };
+      img.src = srcDataURL;
+    });
+  }
+
+  // 인화 스타일 화면의 썸네일 미리보기를 현재 postColorMode/postSkinSmooth 기준으로 다시 그린다.
+  let styleThumbToken = 0;
+  async function renderStyleThumbs(){
+    const myToken = ++styleThumbToken;
+    const grid = $('styleThumbGrid');
+    const results = await Promise.all(
+      state.selected.map(idx => processStillImage(state.photos[idx], state.postColorMode, state.postSkinSmooth))
+    );
+    if (myToken !== styleThumbToken) return; // 더 최신 요청이 있으면 이 결과는 버린다
+    grid.innerHTML = '';
+    results.forEach(src => {
+      const div = document.createElement('div');
+      div.className = 'thumb-item';
+      div.innerHTML = `<img src="${src}">`;
+      grid.appendChild(div);
+    });
+  }
+
+  $('backToSelectBtn').addEventListener('click', () => {
+    showScreen('select');
+  });
+
+  $('confirmStyleBtn').addEventListener('click', async () => {
+    setStatus('applying style...');
+    state.processedPhotos = await Promise.all(
+      state.selected.map(idx => processStillImage(state.photos[idx], state.postColorMode, state.postSkinSmooth))
+    );
     renderFilmstrip();
+    refreshVideoBtn();
     showScreen('result');
+    setStatus('done! ✧');
   });
 
   // ---------- 결과 필름스트립/프레임 렌더 ----------
   function renderFilmstrip(){
-    const chosen = state.selected.map(i => state.photos[i]);
+    const chosen = state.processedPhotos;
     const n = chosen.length;
     const canvas = $('resultCanvas');
     const ctx = canvas.getContext('2d');
@@ -1165,8 +1277,7 @@ video, canvas.live-canvas {
     setStatus('ready.');
   });
 
-  // 영상 저장 버튼: 결과 화면 진입 시 조건부 표시
-  const origShowScreen = showScreen;
+  // 영상 저장 버튼: 결과 화면 진입 시 조건부 표시 (confirmStyleBtn 핸들러에서 직접 호출됨)
   function refreshVideoBtn(){
     if (state.videoMode === 'on' && state.videoBlobUrl){
       $('downloadVidBtn').style.display = 'block';
@@ -1174,7 +1285,6 @@ video, canvas.live-canvas {
       $('downloadVidBtn').style.display = 'none';
     }
   }
-  $('confirmSelectBtn').addEventListener('click', refreshVideoBtn);
 
   $('downloadVidBtn').addEventListener('click', () => {
     if (!state.videoBlobUrl) return;
